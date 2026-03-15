@@ -61,9 +61,38 @@ make docker-run
 К вашему API подключен Swagger UI (документация). Перейдите в браузере по адресу:
 👉 **[http://127.0.0.1:8080/docs](http://127.0.0.1:8080/docs)**
 
-Там можно нажать зелёную кнопку **Authorize** и ввести реквизиты:
-- **Username:** `admin`
-- **Password:** `password`
+Там можно нажать зелёную кнопку **Authorize** для прохождения аутентификации по логину и паролю.
+
+Для быстрой проверки можно использовать логин `admin` и пароль `admin_pass` прямо в форме Swagger.
+
+## Аутентификация и Роли (RBAC)
+
+Сервис использует **JWT (JSON Web Tokens)** для авторизации и **SQLite** для хранения данных пользователей и учета лимитов.
+
+### Роли и лимиты токенов:
+- **`unauthorized`**: Доступ запрещен (0 токенов).
+- **`base`**: Базовый доступ (500 токенов).
+- **`pro`**: Расширенный доступ (10 000 токенов).
+- **`enterprise`**: Полный доступ и администрирование (1 000 000 токенов).
+
+### Как получить доступ:
+1. Отправьте POST запрос на `/token` с `username` и `password` (форма auth).
+2. Используйте полученный `access_token` в заголовке: `Authorization: Bearer <ваш_токен>`.
+
+**Тестовые пользователи (создаются автоматически):**
+- admin / admin_pass (enterprise)
+- user_base / base_pass (base)
+- user_pro / pro_pass (pro)
+
+### Учет токенов:
+Система автоматически считает токены входа (input) и выхода (output). Если лимит превышен, API вернет ошибку `403 Forbidden`. Текущий баланс возвращается в каждом ответе `/predict`.
+
+## API Эндпоинты
+
+- `POST /register`: Регистрация нового пользователя.
+- `POST /token`: Получение JWT токена.
+- `GET /health`: Проверка статуса (публичный эндпоинт).
+- `POST /predict`: Инференс модели (для `base`, `pro`, `enterprise`).
 
 ### Формат общения (Роли)
 Так как мы используем Chat-модель, эндпоинт `/predict` ожидает список сообщений (массив `messages`, содержащий объекты с ролями). Это устоявшийся индустриальный стандарт (как в OpenAI API):
@@ -74,11 +103,20 @@ make docker-run
 
 ### Пример cURL запроса к нейросети:
 
+1. **Получение токена**:
+```bash
+curl -X 'POST' \
+  'http://127.0.0.1:8080/token' \
+  -H 'Content-Type: application/x-www-form-urlencoded' \
+  -d 'username=admin&password=admin_pass'
+```
+
+2. **Запрос к модели (используйте токен из шага 1)**:
 ```bash
 curl -X 'POST' \
   'http://127.0.0.1:8080/predict' \
   -H 'accept: application/json' \
-  -H 'Authorization: Basic YWRtaW46cGFzc3dvcmQ=' \
+  -H 'Authorization: Bearer <ваш_токен>' \
   -H 'Content-Type: application/json' \
   -d '{
   "messages": [
@@ -98,7 +136,9 @@ curl -X 'POST' \
 ```json
 {
   "prediction": "FastAPI — это современный, быстрый (высокопроизводительный) веб-фреймворк для создания API на Python...",
-  "processing_time_ms": 1500.5
+  "processing_time_ms": 1500.5,
+  "tokens_used_in_request": 45,
+  "total_tokens_used": 120
 }
 ```
 
